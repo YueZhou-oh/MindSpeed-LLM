@@ -97,9 +97,14 @@ DISTRIBUTED_ARGS="
     --master_port $MASTER_PORT
 "
 
+# Fused RoPE requires the MindSpeed NPU rotary extension on every node.
+ROPE_ARGS=()
+if [[ ${USE_FUSED_ROPE:-0} == 1 ]]; then
+    ROPE_ARGS+=(--use-fused-rotary-pos-emb)
+fi
+
 OPTIMIZE_ARGS="
     --use-flash-attn \
-    --use-fused-rotary-pos-emb \
     --use-rotary-position-embeddings \
     --use-fused-swiglu \
     --use-fused-rmsnorm \
@@ -192,6 +197,7 @@ torchrun $DISTRIBUTED_ARGS pretrain_gpt.py \
     $MOE_ARGS \
     $OUTPUT_ARGS \
     $OPTIMIZE_ARGS \
+    "${ROPE_ARGS[@]}" \
     $TRAIN_ARGS \
     $MODEL_PARALLEL_ARGS \
     $MONITOR_ARGS \
