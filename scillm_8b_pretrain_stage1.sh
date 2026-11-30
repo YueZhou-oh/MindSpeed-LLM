@@ -105,7 +105,6 @@ OPTIMIZE_ARGS="
     --use-fused-rmsnorm \
     --no-masked-softmax-fusion \
     --use-distributed-optimizer \
-    --reuse-fp32-param \
     --overlap-grad-reduce \
     --overlap-param-gather \
     --use-ascend-coc
@@ -123,6 +122,7 @@ TRAIN_ARGS="
     --init-method-std 0.01 \
     --hidden-dropout 0.0 \
     --clip-grad 1.0 \
+    --optimizer muon \
     --adam-beta1 0.9 \
     --adam-beta2 0.95 \
     --initial-loss-scale 4096 \
