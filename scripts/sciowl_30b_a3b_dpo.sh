@@ -2,7 +2,7 @@
 # set -o pipefail
 
 # Number of training nodes. NODE_RANK=0 is the master node.
-NNODES=${NNODES:-2}
+NNODES=${NNODES:-4}
 NODE_RANK=${NODE_RANK:-0}
 
 cd /dpc-zhouy/zhouy/MindSpeed-LLM/
@@ -19,31 +19,33 @@ export HCCL_EXEC_TIMEOUT=3600
 export CUDA_DEVICE_MAX_CONNECTIONS=1
 export PYTORCH_NPU_ALLOC_CONF=expandable_segments:True
 export NPU_ASD_ENABLE=0
-export TASK_QUEUE_ENABLE=2
+export TASK_QUEUE_ENABLE=1
 export GLOO_SOCKET_IFNAME=enp66s0f1
 
 NPUS_PER_NODE=8
-MASTER_ADDR=10.1.0.148
-MASTER_PORT=6007
+MASTER_ADDR=10.1.0.144
+MASTER_PORT=6003
 WORLD_SIZE=$(($NPUS_PER_NODE*$NNODES))
 
 # please fill these path configurations
 MODEL_NAME="SciOWL-Instruct-DPO-30B-A3B"
 CKPT_SAVE_DIR="/ai4s-a800/zhouy/ckpts/${MODEL_NAME}"
-CKPT_LOAD_DIR="/dpc-zhouy/zhouy/ckpts/SciOWL-Instruct-30B-A3B"
-TOKENIZER_PATH="/dpc-zhouy/zhouy/ckpts/Qwen3-30B-A3B"
+# CKPT_LOAD_DIR="/ai4s-a800/zhouy/ckpts/SciOWL-Instruct-30B-A3B"
+CKPT_LOAD_DIR="/ai4s-a800/zhouy/ckpts/SciOWL-Instruct-30B-A3B-tmp"
+
+TOKENIZER_PATH="/ai4s-a800/zhouy/ckpts/hf-ckpts/SciOWL-Instruct-30B-A3B"
 DATA_PATH="/ai4s-a800/zhouy/dpo-data/bin_4K/mixed_dpo_1209"
 
-TP=1
+TP=2
 PP=1
 EP=16
 CP=1
 MBS=1
-GBS=128
+GBS=256
 SEQ_LENGTH=4096
-TRAIN_ITERS=4870
+TRAIN_ITERS=2430
 EVAL_INTER=40
-SAVE_ITERS=2500
+SAVE_ITERS=1000
 CP_TYPE='ulysses_cp_algo'
 ROUTER_BALANCING_TYPE='aux_loss'
 MOE_TOKEN_DISPATCHER_TYPE='alltoall'
