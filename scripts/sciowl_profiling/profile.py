@@ -125,12 +125,14 @@ def main():
     if a.mode != "baseline":
         cmd += ["--profile", "--profile-step-start", str(a.start), "--profile-step-end", str(a.end),
                 "--profile-ranks", *map(str, ranks), "--profile-level", "level1", "--profile-with-cpu",
-                "--profile-save-path", str(folder / "trace")]
+                "--profile-export-type", "text", "--profile-save-path", str(folder / "trace")]
         if a.mode == "memory":
             cmd += ["--profile-with-stack", "--profile-with-memory", "--profile-record-shapes"]
-    print(shlex.join(cmd), flush=True)
     if a.dry_run:
+        print(shlex.join(cmd), flush=True)
         return
+    # torch imports cProfile, which needs the standard library's profile module.
+    sys.path[:] = [entry for entry in sys.path if Path(entry).resolve() != HERE]
     if not (repo / "pretrain_gpt.py").is_file() or not tok.is_dir():
         p.error("missing MCore entry point or tokenizer directory")
     for i in indices:
@@ -149,15 +151,32 @@ def main():
                 torch=torch.__version__, torch_npu=importlib.metadata.version("torch-npu"),
                 git=revision.stdout.strip(), recipe_blob=recipe["blob"], argv=cmd)
     (folder / "manifest.json").write_text(json.dumps(meta, indent=2))
+    print(f"Launching {a.model} {a.mode} on node {rank}. Log: {folder / 'train.log'}", flush=True)
+    print(shlex.join(cmd), flush=True)
     with (folder / "train.log").open("w") as log:
         result = subprocess.run(cmd, cwd=repo, stdout=log, stderr=subprocess.STDOUT)
     code = result.returncode
-    if not code and a.mode != "baseline" and (ranks == [-1] or any(rank*npu <= r < (rank+1)*npu for r in ranks)):
-        if not any(f.is_file() and f.stat().st_size for f in (folder/"trace").rglob("*")
-                   if "ASCEND_PROFILER_OUTPUT" in f.parts or f.suffix == ".db"):
-            print("No exported profile on selected node; inspect train.log and raw trace.", file=sys.stderr)
+    status = {"torchrun_returncode": code}
+    if code:
+        print(f"torchrun exited with {code}. See {folder / 'train.log'}", file=sys.stderr)
+    elif a.mode != "baseline":
+        local_ranks = range(rank * npu, (rank + 1) * npu)
+        selected = [r for r in local_ranks if ranks == [-1] or r in ranks]
+        trace = folder / "trace"
+        exports = sorted({path.parent for path in trace.rglob("*")
+                          if path.name in {"trace_view.json", "kernel_details.csv"}
+                          and path.is_file() and path.stat().st_size})
+        status.update(requested_local_ranks=selected, export_dirs=list(map(str, exports)))
+        if not selected:
+            print(f"No selected rank on node {rank}. Requested global ranks: {ranks}")
+        for directory in exports:
+            print(f"Profiler output: {directory}")
+        if len(exports) < len(selected):
+            print(f"Found {len(exports)} worker exports for {len(selected)} selected ranks. "
+                  f"Inspect {folder / 'train.log'} and raw data under {trace}.", file=sys.stderr)
             code = 3
-    (folder / "status.json").write_text(json.dumps(dict(returncode=code, torchrun_returncode=result.returncode)))
+    status["returncode"] = code
+    (folder / "status.json").write_text(json.dumps(status, indent=2))
     raise SystemExit(code)
 
 
