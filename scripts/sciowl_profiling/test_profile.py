@@ -62,21 +62,64 @@ class ProfileTests(unittest.TestCase):
         self.assertIn("--finetune",cmd)
         self.assertIn("--no-load-optim",cmd)
 
+    def prepare_runtime(self):
+        (self.dir / "pretrain_gpt.py").touch()
+        (self.dir / "torch.py").write_text(
+            "import cProfile\n__version__='fixture'\nclass npu:\n    device_count = staticmethod(lambda: 8)\n")
+        (self.dir / "torch_npu.py").touch()
+        dist = self.dir / "torch_npu-0.dist-info"
+        dist.mkdir()
+        (dist / "METADATA").write_text("Metadata-Version: 2.1\nName: torch-npu\nVersion: 0\n")
+        self.env.update(PATH=str(self.dir) + os.pathsep + os.environ["PATH"], PYTHONPATH=str(self.dir))
+
+    def test_stage1_capture(self):
+        # Use a temporary checkout to exercise both shell entry points through torchrun.
+        (self.dir / "scripts").symlink_to(ROOT.parent, target_is_directory=True)
+        self.prepare_runtime()
+        for dataset in ["c4", "wiki", "stackexchange", "bookcorpus", "arxiv", "cc_2019_30_en_head"]:
+            for suffix in ["bin", "idx"]:
+                (self.dir / f"{dataset}_text_document.{suffix}").touch()
+        runner = self.dir / "torchrun"
+        runner.write_text("""#!/usr/bin/env python3
+from pathlib import Path
+import sys
+args = sys.argv[1:]
+assert '--profile' in args and '--profile-with-cpu' in args
+assert '--save' not in args
+for key, value in [('start', '5'), ('end', '6')]:
+    assert args[args.index('--profile-step-' + key) + 1] == value
+assert args[args.index('--profile-level') + 1] == 'level1'
+if args[args.index('--node_rank') + 1] == '0':
+    output = Path(args[args.index('--profile-save-path') + 1]) / 'mock_ascend_pt' / 'ASCEND_PROFILER_OUTPUT'
+    output.mkdir(parents=True)
+    (output / 'trace_view.json').write_text('[{"name":"fixture"}]')
+""")
+        runner.chmod(0o755)
+        self.env["SCIOWL_ENV_READY"] = "1"
+        for model, recipe in json.loads((ROOT / "recipes.json").read_text()).items():
+            shell = self.dir / recipe["source"]
+            shell.write_bytes((ROOT.parents[1] / recipe["source"]).read_bytes())
+            for mode, node, expected in [("quick", "0", 0), ("quick", "1", 0), ("comm", "0", 3)]:
+                self.env["NODE_RANK"] = node
+                label = f"{model}-{mode}"
+                result = subprocess.run(["bash", str(shell), "--profile", mode, label],
+                                        env=self.env, text=True, capture_output=True)
+                self.assertEqual(result.returncode, expected, result.stderr)
+                folder = self.dir / label / f"node-{node}"
+                status = json.loads((folder / "status.json").read_text())
+                self.assertEqual(len(status["export_dirs"]), int(node == "0"))
+                self.assertEqual(status["returncode"], expected)
+                self.assertEqual(json.loads((folder / "manifest.json").read_text())["model"], model)
+
     def test_subprocess_and_analysis(self):
         # Stand-ins cover the actual non-dry-run execution path on CPU.
-        (self.dir/"pretrain_gpt.py").touch()
-        (self.dir/"torch.py").write_text("__version__='fixture'\nclass npu:\n    device_count = staticmethod(lambda: 8)\n")
-        (self.dir/"torch_npu.py").touch()
-        dist = self.dir/"torch_npu-0.dist-info"
-        dist.mkdir()
-        (dist/"METADATA").write_text("Metadata-Version: 2.1\nName: torch-npu\nVersion: 0\n")
+        self.prepare_runtime()
         prefix = self.dir/"data"
         for ext in [".bin",".idx"]:
             prefix.with_suffix(ext).touch()
         launcher = self.dir/"torchrun"
         launcher.write_text("#!/bin/sh\nprintf 'iteration 1/3 | elapsed time per iteration (ms): 8000\\niteration 2/3 | elapsed time per iteration (ms): 1000\\niteration 3/3 | elapsed time per iteration (ms): 3000\\n'\nexit ${FAKE_RC:-0}\n")
         launcher.chmod(0o755)
-        self.env.update(PATH=str(self.dir)+os.pathsep+os.environ["PATH"], PYTHONPATH=str(self.dir))
         def invoke(mode, label):
             return subprocess.run([sys.executable,str(ROOT/"profile.py"),"run","dense",mode,
                 "--id",label,"--repo",str(self.dir),"--tokenizer",str(self.dir),"--data",str(prefix),
