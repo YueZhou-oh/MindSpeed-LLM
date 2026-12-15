@@ -5,12 +5,23 @@
 NNODES=${NNODES:-14}
 NODE_RANK=${NODE_RANK:-0}
 
-cd /dpc-zhouy/zhouy/MindSpeed-LLM/
-source /dpc-zhouy/zhouy/miniconda3/bin/activate
-conda activate py311
-source /dpc-zhouy/usr/local/Ascend/ascend-toolkit/set_env.sh
-source /dpc-zhouy/usr/local/Ascend/cann/set_env.sh
-source /dpc-zhouy/usr/local/Ascend/nnal/atb/set_env.sh
+# Use the checkout containing this launcher for short, foreground profiling jobs.
+if [[ ${1:-} == --profile ]]; then
+    set -e
+    MS_REPO=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+    export MS_REPO
+    cd "$MS_REPO"
+else
+    cd /dpc-zhouy/zhouy/MindSpeed-LLM/
+fi
+
+if [[ ${1:-} != --profile || ${SCIOWL_ENV_READY:-0} != 1 ]]; then
+    source /dpc-zhouy/zhouy/miniconda3/bin/activate
+    conda activate py311
+    source /dpc-zhouy/usr/local/Ascend/ascend-toolkit/set_env.sh
+    source /dpc-zhouy/usr/local/Ascend/cann/set_env.sh
+    source /dpc-zhouy/usr/local/Ascend/nnal/atb/set_env.sh
+fi
 
 export HCCL_CONNECT_TIMEOUT=3600
 export HCCL_EXEC_TIMEOUT=3600
@@ -18,6 +29,22 @@ export CUDA_DEVICE_MAX_CONNECTIONS=1
 export PYTORCH_NPU_ALLOC_CONF=expandable_segments:True
 export NPU_ASD_ENABLE=0
 export TASK_QUEUE_ENABLE=2
+
+if [[ ${1:-} == --profile ]]; then
+    shift
+    case ${1:-} in
+        quick|comm|memory) ;;
+        *) echo "Expected quick, comm or memory" >&2; exit 2 ;;
+    esac
+    export NNODES NODE_RANK
+    export MASTER_PORT=${MASTER_PORT:-6006}
+    export GLOO_SOCKET_IFNAME=${GLOO_SOCKET_IFNAME:-enp66s0f1}
+    export TOKENIZER_PATH=${TOKENIZER_PATH:-/dpc-zhouy/zhouy/ckpts/Qwen3-30B-A3B}
+    export DATA_ROOT=${DATA_ROOT:-/dpc-zhouy/zhouy/pretraining}
+    exec bash scripts/sciowl_profiling/run_sciowl.sh moe "${1:?Expected quick, comm or memory}" \
+        "${2:?Supply a common run ID}" --batch-preset stage1 "${@:3}"
+fi
+
 export GLOO_SOCKET_IFNAME=enp66s0f1
 
 NPUS_PER_NODE=8
