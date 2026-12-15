@@ -2,7 +2,43 @@
 
 **Paper question.** How many scientific training tokens and how much scientific capability does each Ascend NPU-hour deliver, and which runtime costs explain the difference across scales? Use SciOWL-8B dense and SciOWL-30B-A3B MoE as two production workloads. All figures below are proposed measurements.
 
-## Start a run
+## Collect the first traces from the repository root
+
+Use the PR checkout. Run one command per node, with the same master address, port and fresh run ID on every node. NODE_RANK must be the unique zero-based node index. These examples assume two nodes with eight NPUs each, the Stage 1 filesystem layout, and the existing environment setup in each launcher. Replace the example host with the reachable host of node zero. Check GLOO_SOCKET_IFNAME on each machine. Set it explicitly if the default from the model's training script differs from your interface.
+
+```bash
+export NNODES=2 NPUS_PER_NODE=8
+export MASTER_ADDR=master-host MASTER_PORT=6008
+export NODE_RANK=0  # set to 1 on the second node
+export PROFILE_ROOT="$PWD/sciowl-runs"
+
+bash scillm_8b_pretrain_stage1.sh --profile quick dense-first --batch-preset controlled
+# After the dense job finishes on both nodes, run the MoE job on both.
+bash scillm_30b_a3b_pretrain_stage1.sh --profile quick moe-first --batch-preset controlled
+```
+
+The `--profile` path runs foreground training with fresh weights for eight updates by default. Both commands pass `--profile --profile-step-start 5 --profile-step-end 6 --profile-ranks 0 --profile-level level1 --profile-with-cpu --profile-export-type text` and a per-node `--profile-save-path` to pretrain_gpt.py. The [MCore guide](../../docs/en/pytorch/tools/profiling.md) describes these training arguments. The short runs skip checkpoint saving. The controlled batch is GBS128/MBS1. Omitting `--batch-preset controlled` from these two root launchers selects the original model's Stage 1 batch size.
+
+* For an already activated training environment, set `SCIOWL_ENV_READY=1` to skip site-specific conda and CANN activation. Override DATA_ROOT and TOKENIZER_PATH if needed. Switch tokenizer directories between models if you set TOKENIZER_PATH.
+* On a single eight-NPU node, use NNODES=1, NODE_RANK=0 and MASTER_ADDR=127.0.0.1. Append `--ep 8` to the MoE example. Check available HBM.
+* `quick` and `memory` select global rank 0 by default. Only node 0 will have trace files. Use `comm` with a new run ID for all ranks or append `--ranks 0 8` for one rank per node on two eight-NPU nodes. The `memory` mode also enables stack, memory and shape recording.
+* A dry run prints a command only. The unprofiled baseline measures throughput. The Python analysis commands below read existing output.
+
+### Verify the capture before analysis
+
+Each participating node prints its log path and the actual command. Follow the corresponding train.log during execution. After successful training the launcher prints each worker export directory. On node 0 or the shared filesystem, inspect both runs.
+
+```bash
+for job in dense-first moe-first; do
+    folder="$PROFILE_ROOT/$job/node-0"
+    cat "$folder/status.json"
+    find "$folder/trace" -type f \( -name trace_view.json -o -name kernel_details.csv \) -size +0c
+done
+```
+
+Status records the torchrun exit code, requested local ranks and directories with nonempty timeline or kernel files. Exit 3 means fewer worker exports than requested after successful training. Inspect the raw trace directories, profiler logs and train.log for export errors. Check the trace content and rank metadata before analysis. A failed preflight, interrupted job or dry run can leave no status file. Use a new ID when retrying.
+
+## Run the lower-level wrapper from scripts/sciowl_profiling
 
 Use a MindSpeed-LLM checkout compatible with the linked MCore profiler and the environment that already runs SciOWL. Activate your training Python environment and source the same CANN, ATB and network settings as your working launcher. Each node needs the checkout, package, tokenizer, indexed data and an output path. The runner executes torchrun in the foreground and keeps one log per node. The scheduler starts one copy of the shell command per node, irrespective of the number of NPUs per node.
 
