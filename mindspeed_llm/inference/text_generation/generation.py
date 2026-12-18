@@ -203,10 +203,12 @@ def generate_tokens_probs_and_return_on_first_stage(
                     last_stage_first_rank = int((pipeline_world_size - 1) * world_size / pipeline_world_size)
                     torch.distributed.broadcast(done, last_stage_first_rank, mpu.get_tensor_and_data_parallel_group())                  
 
-            if output_log_probs is None and not (getattr(args, "task", False) and args.task[0] == 'needlebench'):
-                output_log_probs = torch.empty(output_log_probs_size,
-                                        dtype=torch.float32,
-                                        device=torch.cuda.current_device())
+            # Long molecular prompts need no [batch, sequence, vocabulary] buffer
+            # when callers only request generated tokens.
+            if return_output_log_probs and output_log_probs is None:
+                output_log_probs = torch.empty(
+                    output_log_probs_size, dtype=torch.float32, device=torch.cuda.current_device()
+                )
 
             yield tokens[:, :(context_length + 1)], lengths, output_log_probs
 
