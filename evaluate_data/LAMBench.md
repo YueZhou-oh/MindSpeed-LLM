@@ -70,3 +70,26 @@ TRAINING_BACKEND=cpu python -m unittest discover -s tests/ut/evaluation -p test_
 ```
 
 These tests use a fake model and exercise the actual dataset files. They require NumPy and do not load model weights.
+
+## Replay generated responses on CPU
+
+Use a fresh OUTPUT_DIR for every inference run. Reusing a directory replaces task files.
+Rank zero flushes each response to TASK_raw.jsonl before scoring. The archive includes
+all returned token_ids and raw_output (including special tokens), content for scoring
+(before EOS and within the generation budget), finish_reason, token budget, prompt
+length, request identifiers and reference energy. The original messages remain in
+requests.jsonl, indexed by id. Old prediction-only files cannot recover discarded text.
+
+Run from the repository root with Python 3.9+ and NumPy after generation finishes.
+
+```bash
+python scripts/reparse_lambench.py "$OUTPUT_DIR"
+python scripts/reparse_lambench.py "$OUTPUT_DIR" --recover-complete-json
+```
+
+The first command writes reparsed/metrics.csv and per-task predictions. The second
+writes reparsed_recovered/ and additionally accepts a complete single numeric
+energy_eV JSON object when EOS was missing. It reports the recovery count separately.
+Both keep conflicting values invalid, accept identical repeated numeric JSON lines
+and preserve the original files. Use raw_line (one-based) to audit any prediction.
+Metrics cover recorded responses only. Check counts against the table for full runs.

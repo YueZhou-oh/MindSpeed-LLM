@@ -93,6 +93,32 @@ class TestLamBench(unittest.TestCase):
         self.assertEqual([r["reference_eV"] for r in records], [-789.456, -321.123, -789.456])
         self.assertIsNone(records[2]["prediction_eV"])
 
+    def test_raw_replay(self):
+        import subprocess
+        import sys
+
+        answer = '{"energy_eV":-100}'
+        replies = [answer, answer + '\n' + answer, answer + '\n{"energy_eV":-99}']
+        run_lambench(self.args, Model(replies), Tokenizer(), 0)
+        out = self.args.lambench_output_dir
+        raw = out / "ANI_raw.jsonl"
+        rows = [json.loads(line) for line in raw.read_text().splitlines()]
+        self.assertEqual([r["content"] for r in rows], replies)
+        self.assertEqual(rows[2]["token_ids"], list(replies[2].encode()) + [0])
+        self.assertEqual(rows[2]["raw_output"], replies[2] + "\x00")
+        rows[0]["finish_reason"] = "length"
+        raw.write_text("".join(json.dumps(row) + "\n" for row in rows))
+        before = raw.read_bytes()
+        script = Path(__file__).resolve().parents[3] / "scripts/reparse_lambench.py"
+        for flags, folder, expected in [([], "reparsed", None),
+                                        (["--recover-complete-json"], "reparsed_recovered", -100)]:
+            subprocess.run([sys.executable, str(script), str(out), *flags], check=True)
+            lines = (out / folder / "ANI_predictions.jsonl").read_text().splitlines()
+            predictions = list(map(json.loads, lines))
+            self.assertEqual([r["prediction_eV"] for r in predictions], [expected, -100, None])
+            self.assertEqual(predictions[-1]["status"], "ambiguous")
+            self.assertEqual(raw.read_bytes(), before)
+
     def test_worker_generates_without_writing(self):
         model = Model(["1"])
         self.args.max_eval_samples = 1
