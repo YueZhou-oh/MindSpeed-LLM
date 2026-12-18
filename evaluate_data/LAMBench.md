@@ -43,7 +43,7 @@ Repeat on both nodes without `MAX_EVAL_SAMPLES` and with a fresh `OUTPUT_DIR` fo
 The default data root is `evaluate_data`. To use another build, set `DATA_ROOT=/path/to/llm_runs/demo` on each node. No conversion is needed. For direct `evaluation.py` usage, include these options alongside the model arguments.
 
 ```bash
---task AIMD_chig MD22 ANI \
+--task chat --lambench-tasks AIMD_chig MD22 ANI \
 --task-data-path evaluate_data \
 --lambench-output-dir logs/lambench/run1 \
 --evaluation-batch-size 1 --seq-length 16384 --max-new-tokens 128 --use-kv-cache
@@ -51,7 +51,9 @@ The default data root is `evaluate_data`. To use another build, set `DATA_ROOT=/
 
 - Names are case-insensitive. Supply one shared root or one directory per task in the same order. Use a separate launch for unrelated tasks.
 - The evaluator matches references by dataset and frame, with one prediction per unique request ID. Multiple prompt versions for one frame reuse its label. A duplicate ID, duplicate reference, missing label or nonfinite label fails the run.
-- The default uses the tokenizer chat template with thinking disabled where supported. For plain completion models set `NO_CHAT_TEMPLATE=1`. Avoid `--hf-chat-template` and `--prompt-type` because the evaluator supplies token IDs directly.
+- The launcher defaults to `evaluation.py --task chat --lambench-tasks AIMD_chig MD22 ANI`. This runs a batch of independent conversations from JSONL. In contrast, `inference.py --task chat` reads interactive input. No conversation history crosses samples.
+- Set `TOKENIZER_PATH` to the tokenizer used for instruction tuning. Chat evaluation requires its chat template. For each request, the evaluator renders the system and user roles once with `add_generation_prompt=True` and `enable_thinking=False` where supported. It checks the final token count, including the generation budget, before passing IDs to the model. Omit `--hf-chat-template` and `--prompt-type` to avoid a second formatting pass.
+- For plain completion checkpoints set `NO_CHAT_TEMPLATE=1` on all nodes. This selects `--task AIMD_chig MD22 ANI --no-chat-template`. Existing dataset-only invocations without the flag still use the template when available. The rank-zero log reports the actual prompt format.
 - Override `SEQ_LENGTH`, `MAX_NEW_TOKENS`, `BATCH_SIZE`, or `USE_KV_CACHE` when needed. The prompt and generation budget must fit the configured sequence length and the 32,768-position limit. Long prompts fail with their request ID instead of losing coordinates. Larger batches increase the memory footprint.
 - The launch script assumes the same parallel layout as the checkpoint. Set `NODE_RANK`, `NNODES`, `NPUS_PER_NODE`, `TP`, `PP`, `EP` and `MASTER_PORT` as required by the deployment.
 

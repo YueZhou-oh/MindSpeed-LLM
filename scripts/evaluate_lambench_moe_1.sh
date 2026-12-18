@@ -57,7 +57,9 @@ if [[ -n ${MAX_EVAL_SAMPLES:-} ]]; then
     EXTRA_ARGS+=(--max-eval-samples "$MAX_EVAL_SAMPLES")
 fi
 if [[ ${NO_CHAT_TEMPLATE:-0} == 1 ]]; then
-    EXTRA_ARGS+=(--no-chat-template)
+    TASK_ARGS=(--task "${TASKS[@]}" --no-chat-template)
+else
+    TASK_ARGS=(--task chat --lambench-tasks "${TASKS[@]}")
 fi
 if [[ ${USE_KV_CACHE:-1} == 1 ]]; then
     EXTRA_ARGS+=(--use-kv-cache)
@@ -69,7 +71,7 @@ torchrun --nproc_per_node "$NPUS_PER_NODE" --nnodes "$NNODES" \
         evaluation.py \
         --spec mindspeed_llm.tasks.models.spec.qwen3_spec layer_spec \
         --task-data-path "$DATA_ROOT" \
-        --task "${TASKS[@]}" \
+        "${TASK_ARGS[@]}" \
         --lambench-output-dir "$OUTPUT_DIR" \
         --evaluation-batch-size "$BATCH_SIZE" \
         "${EXTRA_ARGS[@]}" \

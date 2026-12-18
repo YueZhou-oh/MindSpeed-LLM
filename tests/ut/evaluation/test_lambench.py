@@ -17,9 +17,14 @@ class Tokenizer:
     eos_token_id = 0
     chat_template = "test"
 
+    def __init__(self):
+        self.turns = []
+
     def apply_chat_template(self, messages, **kwargs):
         self.template_options = kwargs
-        return "\n".join(m["content"] for m in messages)
+        self.turns.append([m["role"] for m in messages])
+        text = "".join(f"<{m['role']}>{m['content']}\n" for m in messages)
+        return text + ("<assistant>" if kwargs["add_generation_prompt"] else "")
 
     def encode(self, text, add_special_tokens=False):
         return list(text.encode())
@@ -99,6 +104,41 @@ class TestLamBench(unittest.TestCase):
         self.args.no_chat_template = True
         run_lambench(self.args, model, Tokenizer(), 1)
         self.assertEqual(len(model.seen), 1)
+        self.assertFalse(self.args.lambench_output_dir.exists())
+
+    def test_chat_mode_independent_prompts(self):
+        self.args.task = ["chat"]
+        self.args.lambench_tasks = ["ANI"]
+        tokenizer = Tokenizer()
+        model = Model(["-4", "-5", "-6"])
+        self.assertTrue(run_lambench(self.args, model, tokenizer, 0))
+        self.assertEqual(tokenizer.turns, [["system", "user"]] * 3)
+        self.assertFalse(tokenizer.template_options["enable_thinking"])
+        for prompt in model.seen:
+            self.assertTrue(prompt.startswith("<system>"))
+            self.assertIn("<user>XYZ H 0 0 0", prompt)
+            self.assertTrue(prompt.endswith("<assistant>"))
+            self.assertEqual(prompt.count("<assistant>"), 1)
+            self.assertNotIn("-789.456", prompt)
+        self.assertTrue((self.args.lambench_output_dir / "ANI_predictions.jsonl").is_file())
+
+    def test_chat_rejects_missing_template_and_conflicting_flags(self):
+        self.args.task = ["chat"]
+        tokenizer = Tokenizer()
+        with self.assertRaisesRegex(ValueError, "--lambench-tasks"):
+            run_lambench(self.args, Model([]), tokenizer, 0)
+        self.args.lambench_tasks = ["ANI"]
+        self.args.hf_chat_template = True
+        with self.assertRaisesRegex(ValueError, "second template"):
+            run_lambench(self.args, Model([]), tokenizer, 0)
+        self.args.hf_chat_template = False
+        self.args.no_chat_template = True
+        with self.assertRaisesRegex(ValueError, "conflicts"):
+            run_lambench(self.args, Model([]), tokenizer, 0)
+        self.args.no_chat_template = False
+        tokenizer.chat_template = None
+        with self.assertRaisesRegex(ValueError, "requires a chat template"):
+            run_lambench(self.args, Model([]), tokenizer, 0)
         self.assertFalse(self.args.lambench_output_dir.exists())
 
     def test_data_errors_and_legacy_dispatch(self):

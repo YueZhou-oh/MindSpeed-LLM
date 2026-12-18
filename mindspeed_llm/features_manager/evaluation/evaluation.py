@@ -15,6 +15,8 @@ class EvaluationFeature(MindSpeedFeature):
                             help='Path to the training dataset. Accepted format: 1) a single data path, 2) multiple datasets in the form: dataset1-path dataset2-path ...')
         group.add_argument("--lambench-output-dir", default="logs/lambench",
                            help="Directory for per-request predictions and energy metrics")
+        group.add_argument("--lambench-tasks", nargs="+", metavar="DATASET",
+                           help="Datasets for non-interactive evaluation.py --task chat (AIMD_chig, MD22, ANI)")
         group.add_argument("--evaluation-batch-size", type=int, default=1, help='Size of evaluation batch')
         group.add_argument("--greedy", action='store_true', default=False, help='Use greedy sampling.')
         group.add_argument("--instruction-template", type=str, default="", help="Instruction template for the evaluation task.")

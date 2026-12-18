@@ -153,17 +153,35 @@ def evaluate_task(task, examples, args, model, tokenizer, rank, directory):
 
 def run_lambench(args, model, tokenizer, rank):
     """Return False to preserve the original dispatch path for other benchmarks."""
-    selected = task_paths(args.task or [], args.task_data_path or [])
+    tasks = args.task or []
+    datasets = getattr(args, "lambench_tasks", None)
+    chat_mode = tasks == ["chat"]
+    if chat_mode:
+        if not datasets or any(name.lower() not in TASKS for name in datasets):
+            raise ValueError("For evaluation.py --task chat, specify --lambench-tasks AIMD_chig MD22 ANI "
+                             "or a subset. Use inference.py for interactive chat.")
+        if args.no_chat_template:
+            raise ValueError("--task chat conflicts with --no-chat-template")
+        if not getattr(tokenizer, "chat_template", None):
+            raise ValueError("--task chat requires a chat template in --tokenizer-name-or-path. "
+                             "Check the tokenizer saved with your instruction-tuned model.")
+        tasks = datasets
+    elif datasets:
+        raise ValueError("--lambench-tasks requires --task chat in evaluation.py")
+    selected = task_paths(tasks, args.task_data_path or [])
     if not selected:
         return False
     if args.evaluation_batch_size <= 0 or args.max_new_tokens <= 0:
         raise ValueError("Use positive --evaluation-batch-size and --max-new-tokens")
     if args.prompt_type or args.hf_chat_template:
-        raise ValueError("LAMBench applies its own template. Omit --prompt-type and --hf-chat-template.")
+        raise ValueError("LAMBench encodes prompts before generation. Omit --prompt-type and --hf-chat-template "
+                         "to prevent a second template pass.")
     if tokenizer.eos_token_id is None:
         raise ValueError("An EOS token is required to detect truncated energy predictions")
     directory = Path(args.lambench_output_dir)
     if rank == 0:
+        use_template = not args.no_chat_template and bool(getattr(tokenizer, "chat_template", None))
+        logger.info("LAMBench prompt format: %s", "tokenizer chat template" if use_template else "plain text")
         directory.mkdir(parents=True, exist_ok=True)
     # The inference wrapper defaults to 4096 total tokens. Use the configured
     # sequence budget for these longer XYZ prompts, including the batch dimension.
