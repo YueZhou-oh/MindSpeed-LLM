@@ -1,55 +1,43 @@
-#!/usr/bin/env bash
-# Run once per node. Set NODE_RANK=0 on the first node and NODE_RANK=1 on the second.
-set -eo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")/.."
+#!/bin/bash
+# cd /ai4s-a800/zhouy/MindSpeed-LLM/
+# source /ai4s-a800/zhouy/miniconda3/bin/activate
+# conda activate sciowl
+# source /ai4s-a800/usr/local/Ascend/ascend-toolkit/set_env.sh
+# source /ai4s-a800/usr/local/Ascend/cann/set_env.sh
+# source /ai4s-a800/usr/local/Ascend/nnal/atb/set_env.sh
 
-# Use the same Ascend installation as evaluate_common_sense_moe_1.sh when available.
-if [[ ${SETUP_ASCEND:-1} == 1 ]]; then
-    if [[ -f /dpc-zhouy/zhouy/miniconda3/bin/activate ]]; then
-        source /dpc-zhouy/zhouy/miniconda3/bin/activate
-        conda activate "${CONDA_ENV_NAME:-py311}"
-    fi
-    for component in ascend-toolkit cann nnal/atb; do
-        setup="${ASCEND_ROOT:-/dpc-zhouy/usr/local/Ascend}/$component/set_env.sh"
-        if [[ -f "$setup" ]]; then
-            source "$setup"
-        fi
-    done
-fi
-set -u
+# XYZ_PRECISION=3 BATCH_SIZE=8 bash evaluate_lambench_moe.sh ANI
+
 export CUDA_DEVICE_MAX_CONNECTIONS=1
-MODEL_NAME=${MODEL_NAME:-SciLLM-base-30B-A3B}
-TOKENIZER_PATH=${TOKENIZER_PATH:-/dpc-zhouy/zhouy/ckpts/Qwen3-30B-A3B}
-CHECKPOINT=${CHECKPOINT:-/dpc-zhouy/zhouy/ckpts/$MODEL_NAME}
+export GLOO_SOCKET_IFNAME=enp66s0f1
+MODEL_NAME=${MODEL_NAME:-SciOWL-Instruct-DPO-30B-A3B-ep8}
+TOKENIZER_PATH=${TOKENIZER_PATH:-/ai4s-a800/zhouy/ckpts/Qwen3-30B-A3B}
+CHECKPOINT=${CHECKPOINT:-/ai4s-a800/zhouy/ckpts/$MODEL_NAME}
 DATA_ROOT=${DATA_ROOT:-evaluate_data}
 TASKS=("$@")
 if (( ${#TASKS[@]} == 0 )); then
-    TASKS=(AIMD_chig MD22 ANI)
+    TASKS=(MD22 AIMD_chig ANI)
 fi
 
-NNODES=${NNODES:-2}
+XYZ_PRECISION=${XYZ_PRECISION:-3}
+NNODES=${NNODES:-1}
 NODE_RANK=${NODE_RANK:-0}
 NPUS_PER_NODE=${NPUS_PER_NODE:-8}
-MASTER_ADDR=${MASTER_ADDR:-10.1.0.230}
-MASTER_PORT=${MASTER_PORT:-6001}
+MASTER_ADDR=${MASTER_ADDR:-localhost}
+MASTER_PORT=${MASTER_PORT:-6006}
 TP=${TP:-1}
 PP=${PP:-1}
-EP=${EP:-16}
+EP=${EP:-8}
 CP=1
-SEQ_LENGTH=${SEQ_LENGTH:-16384}
-MAX_NEW_TOKENS=${MAX_NEW_TOKENS:-128}
+SEQ_LENGTH=${SEQ_LENGTH:-8192}
+MAX_NEW_TOKENS=${MAX_NEW_TOKENS:-512}   
+# 1024
 BATCH_SIZE=${BATCH_SIZE:-1}
-if (( NODE_RANK < 0 || NODE_RANK >= NNODES || EP <= 0 || TP <= 0 || PP <= 0 ||
-      NNODES * NPUS_PER_NODE % (TP * PP * EP) != 0 )); then
-    echo "Check NODE_RANK and parallel sizes. The default EP=16 needs 16 devices." >&2
-    exit 2
-fi
-if [[ ! -r "$CHECKPOINT/latest_checkpointed_iteration.txt" || ! -d "$TOKENIZER_PATH" ]]; then
-    echo "Set CHECKPOINT to a Megatron checkpoint root and TOKENIZER_PATH to the HF tokenizer." >&2
-    exit 2
-fi
+USE_KV_CACHE=${USE_KV_CACHE:-1}
+
+TIMESTAMP=$(date '+%Y-%m-%d-%H-%M-%S')
 ITERATION=$(tr -d '[:space:]' < "$CHECKPOINT/latest_checkpointed_iteration.txt")
-OUTPUT_DIR=${OUTPUT_DIR:-logs/lambench/${MODEL_NAME}_iter_${ITERATION}}
+OUTPUT_DIR=${OUTPUT_DIR:-logs_lambench/${MODEL_NAME}_iter_${ITERATION}_${TIMESTAMP}}
 mkdir -p "$OUTPUT_DIR"
 LOG_FILE="$OUTPUT_DIR/rank${NODE_RANK}_$(date +%Y%m%d-%H%M%S).log"
 EXTRA_ARGS=()
@@ -63,7 +51,7 @@ if [[ ${USE_KV_CACHE:-1} == 1 ]]; then
     EXTRA_ARGS+=(--use-kv-cache)
 fi
 
-echo "Tasks: ${TASKS[*]}  Results: $OUTPUT_DIR  Log: $LOG_FILE"
+echo "Tasks: ${TASKS[*]}  Batch Size:$BATCH_SIZE XYZ_PRECISION:$XYZ_PRECISION Results: $OUTPUT_DIR  Log: $LOG_FILE"
 torchrun --nproc_per_node "$NPUS_PER_NODE" --nnodes "$NNODES" \
         --node_rank "$NODE_RANK" --master_addr "$MASTER_ADDR" --master_port "$MASTER_PORT" \
         evaluation.py \
