@@ -5,6 +5,7 @@ import logging
 import math
 from contextlib import nullcontext
 from pathlib import Path
+import os
 
 from mindspeed_llm.tasks.evaluation.eval_utils.lambench_energy import parse_prediction, summarize
 
@@ -88,6 +89,30 @@ def load_task(directory, task, limit=None):
 def encode_request(request, tokenizer, args):
     """Encode only the original messages and answer instructions. No gold energy."""
     messages = [dict(m) for m in request["messages"]]
+
+    precision = int(os.getenv("XYZ_PRECISION", "3"))
+
+    if precision < 8:
+        content = messages[1]["content"]
+        header, xyz = content.split("\nXYZ\n", 1)
+        lines = xyz.splitlines()
+
+        natoms = int(lines[0])
+
+        for i in range(2, 2 + natoms):
+            atom, x, y, z = lines[i].split()
+
+            lines[i] = (
+                f"{atom} "
+                f"{float(x):.{precision}f} "
+                f"{float(y):.{precision}f} "
+                f"{float(z):.{precision}f}"
+            )
+
+        messages[1]["content"] = (
+            header + "\nXYZ\n" + "\n".join(lines)
+        )
+
     messages[0]["content"] += "\n" + OUTPUT_INSTRUCTION
     if not args.no_chat_template and getattr(tokenizer, "chat_template", None):
         text = tokenizer.apply_chat_template(
@@ -115,10 +140,10 @@ def decode_batch(output, size, tokenizer, budget):
         ids = sequence.tolist() if hasattr(sequence, "tolist") else list(sequence)
         eos = tokenizer.eos_token_id
         finished = eos in ids[:budget]
-        if finished:
-            ids = ids[:ids.index(eos)]
-        text = tokenizer.decode(ids, skip_special_tokens=True)
-        yield parse_prediction(text, finished)
+        answer = ids[:ids.index(eos)] if finished else ids[:budget]
+        yield dict(raw_output=tokenizer.decode(ids, skip_special_tokens=False),
+                   token_ids=ids, content=tokenizer.decode(answer, skip_special_tokens=True),
+                   finish_reason="stop" if finished else "length", max_new_tokens=budget)
 
 
 def evaluate_task(task, examples, args, model, tokenizer, rank, directory):
@@ -127,10 +152,13 @@ def evaluate_task(task, examples, args, model, tokenizer, rank, directory):
     records = []
     output_path = directory / f"{task}_predictions.jsonl"
     output = output_path.open("w", encoding="utf-8") if rank == 0 else nullcontext()
-    with output as stream:
+    raw_path = directory / f"{task}_raw.jsonl"
+    raw = raw_path.open("w", encoding="utf-8") if rank == 0 else nullcontext()
+    with output as stream, raw as archive:
         for offset in range(0, len(examples), batch_size):
             batch = examples[offset:offset + batch_size]
             prompts = [encode_request(request, tokenizer, args) for request, _ in batch]
+            lengths = list(map(len, prompts))
             # MindSpeed pads the supplied lists in place. Use pretokenized IDs once.
             generated = model.generate(
                 prompts, do_sample=False, max_new_tokens=args.max_new_tokens,
@@ -140,10 +168,15 @@ def evaluate_task(task, examples, args, model, tokenizer, rank, directory):
             if rank != 0:
                 continue
             decoded = decode_batch(generated, len(batch), tokenizer, args.max_new_tokens)
-            for (request, gold), (value, status) in zip(batch, decoded):
+            for (request, gold), response, length in zip(batch, decoded, lengths):
                 record = dict(id=request["id"], frame=request["frame"], dataset=task,
                               prompt=request["prompt"], natoms=request["natoms"],
-                              reference_eV=gold, prediction_eV=value, status=status)
+                              reference_eV=gold)
+                archive.write(json.dumps(dict(record, prompt_tokens=length, **response),
+                                         ensure_ascii=False, allow_nan=False) + "\n")
+                archive.flush()
+                value, status = parse_prediction(response["content"], response["finish_reason"] == "stop")
+                record.update(prediction_eV=value, status=status)
                 records.append(record)
                 stream.write(json.dumps(record, allow_nan=False) + "\n")
             stream.flush()
