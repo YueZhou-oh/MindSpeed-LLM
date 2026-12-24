@@ -44,7 +44,7 @@ EP=16
 CP=1
 
 MBS=1
-GBS=256
+GBS=64
 SEQ_LENGTH=4096
 TRAIN_ITERS=1000
 EVAL_INTER=100
@@ -217,11 +217,12 @@ PROFILE_ARGS="
     --profile-ranks $PROFILE_RANK \
     --profile-level $PROFILE_LEVEL \
     --profile-with-cpu \
-    --profile-with-stack \
     --profile-with-memory \
     --profile-record-shapes \
     --profile-save-path ${PROFILE_OUTPUT} \
 "
+
+    # --profile-with-stack \
 
 OUTPUT_ARGS="
     --log-interval 1 \
