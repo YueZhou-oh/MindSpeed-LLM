@@ -1,5 +1,18 @@
 # INCARBench for SciOWL
 
+## One-shot generation with prepared data
+
+For the [fixed MgO demonstration](../INCARBench_OneShot/README.md), run the following commands from the repository root. The 192 generation cases, reference data and CPU scorer are included. This experiment requires no Materials Project key or additional checkout.
+
+```bash
+python3 INCARBench_OneShot/incar_pcl.py check
+MAX_EVAL_SAMPLES=8 bash INCARBench_OneShot/run_sciowl.sh
+```
+
+The system message contains one example. The target user questions and grading rules are unchanged. Use the one-shot launcher and scorer together because the prompt fingerprints differ. The two-task zero-shot workflow follows below.
+
+## Zero-shot generation and repair
+
 [INCARBench](https://github.com/liuzhiyangnku/incarbench) evaluates VASP configuration writing. The two task names work directly with `evaluation.py --task`. Run them separately from LAMBench and commonsense tasks.
 
 | Task | Cases | Model input and expected output |

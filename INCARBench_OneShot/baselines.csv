@@ -1,0 +1,11 @@
+workflow,model,expected,answered,demo_copy_pct,lattice_copy_pct,poscar_copy_pct,required_tag_present_pct,graded,missing,empty,length,minimum_task_runnable_pct,must_match,must_match_semantic,must_match_policy,optional_match,extra_keys
+ALL,zero_shot_sciowl_dpo_iter1,192,192,0.0,85.4167,56.25,0.0,192,0,0,88,0.0,0.0,0.0,0.0,33.86,99.58
+static_scf,zero_shot_sciowl_dpo_iter1,48,48,0.0,85.4167,52.0833,0.0,48,0,0,24,0.0,0.0,0.0,0.0,31.94,100.0
+geometry_relax,zero_shot_sciowl_dpo_iter1,48,48,0.0,91.6667,72.9167,0.0,48,0,0,20,0.0,0.0,0.0,0.0,30.73,100.0
+line_mode_bands,zero_shot_sciowl_dpo_iter1,48,48,0.0,75.0,54.1667,0.0,48,0,0,23,0.0,0.0,0.0,0.0,29.89,98.33
+dos_nscf,zero_shot_sciowl_dpo_iter1,48,48,0.0,89.5833,45.8333,0.0,48,0,0,21,0.0,0.0,0.0,0.0,42.88,100.0
+ALL,constant_mgo_copy_control,192,192,100.0,0.0,0.0,100.0,192,0,0,0,13.5417,59.76,40.6,78.92,41.08,80.0
+static_scf,constant_mgo_copy_control,48,48,100.0,0.0,0.0,100.0,48,0,0,0,54.1667,77.88,69.93,85.83,31.42,80.0
+geometry_relax,constant_mgo_copy_control,48,48,100.0,0.0,0.0,100.0,48,0,0,0,0.0,26.31,0.0,52.63,60.94,80.0
+line_mode_bands,constant_mgo_copy_control,48,48,100.0,0.0,0.0,100.0,48,0,0,0,0.0,69.2,45.68,92.71,29.62,80.0
+dos_nscf,constant_mgo_copy_control,48,48,100.0,0.0,0.0,100.0,48,0,0,0,0.0,65.65,46.79,84.51,42.36,80.0

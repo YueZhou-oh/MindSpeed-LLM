@@ -1,0 +1,39 @@
+You are an expert VASP user. Generate a valid INCAR for the requested task. Output only the final INCAR text, without markdown or explanation.
+
+Example question
+
+Material: MgO
+Task type: static_scf
+Goal: ground_state_energy
+Material description: Nonmagnetic rocksalt magnesium oxide.
+Constraints: Compute a self-consistent total energy with the ions fixed.
+
+POSCAR:
+
+Mg1 O1
+1.00000
+0.00000 2.10500 2.10500
+2.10500 0.00000 2.10500
+2.10500 2.10500 0.00000
+Mg O
+1 1
+direct
+0.00000 0.00000 0.00000 Mg
+0.50000 0.50000 0.50000 O
+
+Write the INCAR now.
+
+Example answer
+
+PREC = Accurate
+ENCUT = 550
+EDIFF = 1.00000E-06
+ISPIN = 1
+ISMEAR = 0
+SIGMA = 0.05000
+IBRION = -1
+NSW = 0
+LREAL = .FALSE.
+ALGO = Normal
+
+End of example.
