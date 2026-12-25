@@ -451,6 +451,10 @@ def main():
     )
     tokenizer = AutoTokenizer.from_pretrained(args.tokenizer_name_or_path, trust_remote_code=True, local_files_only=True)
 
+    from mindspeed_llm.tasks.evaluation.eval_impl.incarbench_eval import run_incarbench
+    if run_incarbench(args, model, tokenizer, dist.get_rank()):
+        return
+
     from mindspeed_llm.tasks.evaluation.eval_impl.lambench_eval import run_lambench
 
     if run_lambench(args, model, tokenizer, dist.get_rank()):

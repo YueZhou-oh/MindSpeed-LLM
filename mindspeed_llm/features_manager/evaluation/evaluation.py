@@ -13,6 +13,8 @@ class EvaluationFeature(MindSpeedFeature):
         group = parser.add_argument_group(title=self.feature_name)
         group.add_argument("--task-data-path", nargs='*', default=[],
                             help='Path to the training dataset. Accepted format: 1) a single data path, 2) multiple datasets in the form: dataset1-path dataset2-path ...')
+        group.add_argument("--incarbench-output-dir", default="logs/incarbench",
+                           help="Fresh directory for INCAR generation and repair responses")
         group.add_argument("--lambench-output-dir", default="logs/lambench",
                            help="Directory for per-request predictions and energy metrics")
         group.add_argument("--evaluation-batch-size", type=int, default=1, help='Size of evaluation batch')
